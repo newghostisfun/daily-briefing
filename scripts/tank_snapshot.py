@@ -4,7 +4,7 @@ import json
 import os
 import re
 import sys
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -19,7 +19,7 @@ PDS = "https://bsky.social/xrpc/"
 COLLECTION = "app.bsky.feed.post"
 
 
-def report_metadata(path, day):
+def read_report(path, day):
     """Read only well-formed, complete same-day reports; never infer a colour."""
     raw = path.read_text(encoding="utf-8")
     match = re.match(r"\A<!-- TANK-RATINGS\n(.*?)\n-->\n", raw, re.S)
@@ -40,7 +40,38 @@ def report_metadata(path, day):
             raise ValueError(f"Missing or stale check for {name}")
         if not re.search(r"^## " + re.escape(name) + r"\s*$", raw, re.M):
             raise ValueError(f"Missing public synopsis heading for {name}")
-    return ratings
+    if data.get("global_level") not in LEVELS or not isinstance(data.get("global_summary"), str) or not data["global_summary"].strip():
+        raise ValueError("Missing verified global assessment")
+    if data["global_level"] == "green" and any(r["level"] != "green" for r in ratings.values()):
+        raise ValueError("Green aggregate inconsistent with regional assessments")
+    return data
+
+
+def report_metadata(path, day):
+    return read_report(path, day)["regions"]
+
+
+def recent_report(now=None):
+    """Use today's full report, or yesterday's dated report if not yet superseded."""
+    now = now or datetime.now(timezone.utc)
+    for day in (now.date(), now.date() - timedelta(days=1)):
+        path = REPORT_ROOT / (day.isoformat() + ".md")
+        if path.is_file():
+            data = read_report(path, day)
+            newest = max(datetime.fromisoformat(r["checked_at"].replace("Z", "+00:00")) for r in data["regions"].values())
+            if timedelta(0) <= now - newest <= timedelta(hours=36):
+                return day, data
+    return None, None
+
+
+def alexa_summary(now=None):
+    day, data = recent_report(now)
+    if not data:
+        return "Global state: Pending. A complete recent seven-continent assessment is not available."
+    counts = {level: sum(r["level"] == level for r in data["regions"].values()) for level in LEVELS}
+    return (f"Global state: {data['global_level'].title()}. "
+            f"Seven regions: {counts['green']} green, {counts['amber']} amber, {counts['red']} red. "
+            f"Assessment dated {day.strftime('%d %B %Y')}, UTC. {data['global_summary']}")
 
 
 def make_post(day, ratings):
@@ -121,13 +152,11 @@ def publish(day, text, facets):
 
 
 def main():
-    day = datetime.now(timezone.utc).date()
-    path = REPORT_ROOT / (day.isoformat() + ".md")
-    if not path.is_file():
-        print("No completed seven-continent report for today's UTC date; no post sent.")
+    day, data = recent_report()
+    if not data:
+        print("No recent completed seven-continent report; no post sent.")
         return
-    ratings = report_metadata(path, day)
-    text, facets = make_post(day, ratings)
+    text, facets = make_post(day, data["regions"])
     if "--dry-run" in sys.argv:
         print(text)
         return
