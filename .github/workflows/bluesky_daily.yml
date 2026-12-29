@@ -1,6 +1,9 @@
 name: Daily Bluesky Post
 
 on:
+  push:
+    paths:
+      - 'signals/global-threat/*.md'
   schedule:
     # After the 21:00 UTC Antarctica check; retry once if delayed.
     - cron: "0 22,23 * * *"
