@@ -69,9 +69,13 @@ def alexa_summary(now=None):
     if not data:
         return "Global state: Pending. A complete recent seven-continent assessment is not available."
     counts = {level: sum(r["level"] == level for r in data["regions"].values()) for level in LEVELS}
-    return (f"Global state: {data['global_level'].title()}. "
-            f"Seven regions: {counts['green']} green, {counts['amber']} amber, {counts['red']} red. "
-            f"Assessment dated {day.strftime('%d %B %Y')}, UTC. {data['global_summary']}")
+    summary = (f"Global state: {data['global_level'].title()}. "
+               f"Seven regions: {counts['green']} green, {counts['amber']} amber, {counts['red']} red. "
+               f"Assessment dated {day.strftime('%d %B %Y')}, UTC. {data['global_summary']}")
+    uk_impact = data.get("uk_impact")
+    if isinstance(uk_impact, str) and uk_impact.strip():
+        summary += " UK and Overseas Territories impact: " + uk_impact.strip()
+    return summary
 
 
 def make_post(day, ratings):
